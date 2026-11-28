@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#12062b">
+<title>Moon Ski</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chewy&display=swap" rel="stylesheet">
+<style>
+  :root { --cyan:#3df2ff; --mag:#ff3df0; --lime:#b6ff3d; --bg:#12062b; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); overflow:hidden;
+    font-family:'Chewy','Comic Sans MS','Marker Felt',system-ui,sans-serif; color:#fff;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; touch-action:none; overscroll-behavior:none; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  #hud { position:fixed; left:0; right:0; top:0; display:flex; justify-content:space-between; align-items:flex-start;
+    padding:calc(env(safe-area-inset-top,0px) + 8px) 12px 0; pointer-events:none; font-size:20px; letter-spacing:.5px;
+    text-shadow:0 0 8px rgba(61,242,255,.7), 0 2px 0 rgba(0,0,0,.5); }
+  #hud .stat { line-height:1.15; }
+  #hud .lab { color:var(--cyan); font-size:13px; margin-right:6px; }
+  #turbo { color:var(--lime); display:none; }
+  #mute { pointer-events:auto; background:rgba(18,6,43,.6); border:2px solid var(--cyan); color:#fff; border-radius:12px;
+    width:44px; height:44px; font-size:20px; font-family:inherit; padding:0; }
+  .screen { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:24px;
+    background:radial-gradient(ellipse at 25% 20%, rgba(255,61,240,.30), transparent 55%),
+               radial-gradient(ellipse at 80% 75%, rgba(61,242,255,.25), transparent 55%),
+               rgba(18,6,43,.90); }
+  .screen.hidden { display:none; }
+  /* The game-over panel sits low and stays translucent so the yeti's victory dance shows. */
+  #over { justify-content:flex-end; padding-bottom:calc(env(safe-area-inset-bottom,0px) + 9vh);
+    background:linear-gradient(to bottom, rgba(18,6,43,0) 38%, rgba(18,6,43,.88) 62%); }
+  #over .star { display:none; }
+  h1 { font-size:clamp(44px,13vw,84px); margin:0 0 6px; font-weight:400; color:var(--lime);
+    text-shadow:0 0 18px rgba(182,255,61,.7), 3px 4px 0 var(--mag); line-height:1; }
+  h2 { font-size:clamp(40px,12vw,72px); margin:0 0 6px; font-weight:400; color:var(--mag);
+    text-shadow:0 0 18px rgba(255,61,240,.7), 3px 4px 0 #2a0f5c; }
+  p { margin:6px 0; font-size:19px; max-width:340px; line-height:1.3; }
+  .dim { color:#cbb8ff; font-size:16px; }
+  .key { color:var(--cyan); }
+  button.go { margin-top:18px; font-family:inherit; font-size:28px; color:#12062b; background:var(--lime);
+    border:0; border-radius:18px; padding:12px 34px; box-shadow:0 6px 0 #5c8a12, 0 0 24px rgba(182,255,61,.6); }
+  button.go.easy { background:var(--cyan); box-shadow:0 6px 0 #12808a, 0 0 24px rgba(61,242,255,.6); }
+  button.go.easy:active { box-shadow:0 2px 0 #12808a; }
+  .row { display:flex; gap:14px; }
+  button.alt { margin-top:14px; background:none; border:0; color:var(--cyan); font-family:inherit; font-size:18px; text-decoration:underline; padding:8px 12px; }
+  button.go:active { transform:translateY(4px); box-shadow:0 2px 0 #5c8a12; }
+  .star { position:absolute; width:3px; height:3px; border-radius:50%; background:#fff; animation:tw 2.4s infinite ease-in-out; }
+  @keyframes tw { 0%,100%{opacity:.15; transform:scale(.6)} 50%{opacity:1; transform:scale(1.2)} }
+  .saucer { position:absolute; top:12%; left:-80px; width:64px; animation:fly 9s linear infinite; }
+  @keyframes fly { 0%{transform:translate(0,0) rotate(-6deg)} 50%{transform:translate(60vw,30px) rotate(5deg)} 100%{transform:translate(calc(100vw + 160px),-10px) rotate(-6deg)} }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div>
+    <div class="stat"><span class="lab">DIST</span><span id="hDist">0 m</span></div>
+    <div class="stat"><span class="lab">SPEED</span><span id="hSpeed">0 m/s</span></div>
+    <div class="stat"><span class="lab">STYLE</span><span id="hStyle">0</span></div>
+    <div class="stat" id="turbo">TURBO</div>
+  </div>
+  <button id="mute" aria-label="Toggle sound">🔊</button>
+</div>
+
+<div class="screen" id="title">
+  <svg class="saucer" viewBox="0 0 64 40"><ellipse cx="32" cy="16" rx="13" ry="11" fill="#3df2ff" opacity=".8"/><ellipse cx="32" cy="23" rx="30" ry="9" fill="#ff3df0"/><ellipse cx="32" cy="21" rx="30" ry="7" fill="#ff8af6"/><circle cx="14" cy="24" r="2.5" fill="#b6ff3d"/><circle cx="32" cy="27" r="2.5" fill="#b6ff3d"/><circle cx="50" cy="24" r="2.5" fill="#b6ff3d"/></svg>
+  <h1 id="titleText">Moon Ski</h1>
+  <p class="dim">A downhill run on a frozen moon</p>
+  <p><span class="key">Hold and slide</span> to steer.<br><span class="key">Tap</span> to jump. <span class="key">Tap in the air</span> to flip.</p>
+  <p class="dim">Desktop: mouse or arrow keys steer, click or space jumps, F is turbo.</p>
+  <p class="dim" id="bestLine"></p>
+  <div class="row">
+    <button class="go easy" id="easyBtn">Easy</button>
+    <button class="go" id="startBtn">Classic</button>
+  </div>
+</div>
+
+<div class="screen hidden" id="over">
+  <h2>GULP!</h2>
+  <p id="overLine"></p>
+  <p class="dim" id="overBest"></p>
+  <button class="go" id="againBtn">Go again</button>
+  <button class="alt" id="menuBtn">Change mode</button>
+</div>
+
+<script>
+(function () {
+'use strict';
+
+// ---------------------------------------------------------------------------
+// Constants. World units are CSS pixels at zoom 1. Positive y is downhill.
+// ---------------------------------------------------------------------------
+const PXM = 16;            // world pixels per metre shown in the HUD
+const MAX = 330;           // top speed straight downhill
+const FAST = 480;          // top speed in turbo (desktop F key)
+const ACC = 240, DEC = 560;
+const TURN = 5;            // heading change, rad/s
+const G = 700;             // gravity on the jump axis
+const JUMP_V = 235;        // jump launch speed
+const FLIP_T = 0.55;       // seconds per flip
+const CELL = 90;           // obstacle grid cell size
+const MONSTER_AT = 2000;   // metres before the yeti appears
+const STOP_ANG = Math.PI / 2;
+const SKIER_Y = 0.32;      // skier's vertical screen position as a share of view height
+
+// ---------------------------------------------------------------------------
+// Canvas and view
+// ---------------------------------------------------------------------------
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0, Z = 1, VW = 0, VH = 0;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  // Zoom keeps a phone-sized playfield on large desktop windows.
+  Z = Math.max(1, Math.min(W / 390, H / 700));
+  VW = W / Z; VH = H / Z;
+  ctx.setTransform(dpr * Z, 0, 0, dpr * Z, 0, 0);
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', function () { setTimeout(resize, 200); });
+resize();
+
+// ---------------------------------------------------------------------------
+// Storage (guarded: private browsing and embedded previews can throw)
+// ---------------------------------------------------------------------------
+function load(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
+function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+let easy = load('moonski_easy', '0') === '1';   // easy mode: about half the obstacles and fewer saucers
+function bestKey(e) { return e ? 'moonski_best_easy' : 'moonski_best'; }
+function getBest(e) { return parseInt(load(bestKey(e), '0'), 10) || 0; }
+let muted = load('moonski_mute', '0') === '1';
+
+// ---------------------------------------------------------------------------
+// Audio: synthesized with WebAudio, created on the first user gesture (iOS).
+// ---------------------------------------------------------------------------
+let ac = null;
+function unlockAudio() {
+  if (!ac) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) { try { ac = new AC(); } catch (e) {} } }
+  if (ac && ac.state === 'suspended') ac.resume();
+}
+function tone(f0, f1, dur, type, vol, delay) {
+  if (muted || !ac) return;
+  const t = ac.currentTime + (delay || 0);
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type || 'square';
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  g.gain.setValueAtTime(vol || 0.12, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(ac.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol, delay) {
+  if (muted || !ac) return;
+  const t = ac.currentTime + (delay || 0);
+  const n = Math.floor(ac.sampleRate * dur);
+  const buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  const s = ac.createBufferSource(), g = ac.createGain();
+  s.buffer = buf; g.gain.value = vol || 0.15;
+  s.connect(g); g.connect(ac.destination); s.start(t);
+}
+const sfx = {
+  jump:  function () { tone(300, 700, 0.18, 'square', 0.10); },
+  ramp:  function () { tone(250, 900, 0.30, 'sawtooth', 0.10); },
+  flip:  function () { tone(600, 1200, 0.12, 'triangle', 0.12); },
+  land:  function () { tone(180, 90, 0.10, 'triangle', 0.14); },
+  score: function () { tone(880, 880, 0.08, 'square', 0.09); tone(1320, 1320, 0.12, 'square', 0.09, 0.08); },
+  crash: function () { noise(0.30, 0.20); tone(200, 50, 0.30, 'sawtooth', 0.10); },
+  roar:  function () { tone(140, 60, 0.70, 'sawtooth', 0.18); tone(150, 70, 0.70, 'square', 0.08, 0.05); },
+  chomp: function (d) { noise(0.07, 0.22, d); tone(120, 60, 0.08, 'square', 0.14, d); },
+  burp:  function (d) { tone(110, 55, 0.45, 'sawtooth', 0.20, d); }
+};
+
+// ---------------------------------------------------------------------------
+// Procedural course. Each grid cell holds at most one obstacle, chosen by a
+// hash of the cell coordinates and the run seed, so the course is endless and
+// stable when the skier doubles back.
+// ---------------------------------------------------------------------------
+let SEED = 1;
+function hash(x, y) {
+  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ SEED;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+// Types: 1 crystal, 2 tall crystal, 3 rock, 4 mogul, 5 ramp
+function cellObject(cx, cy) {
+  if (cy < 3) return null;                                   // clear start area
+  const r = hash(cx, cy);
+  const dens = Math.min(1.5, 0.85 + cy * CELL / PXM / 3000) * (easy ? 0.45 : 1); // course thickens with distance
+  let type = 0;
+  if (r < 0.10 * dens) type = 1;
+  else if (r < 0.135 * dens) type = 2;
+  else if (r < 0.185 * dens) type = 3;
+  else if (r < 0.245 * dens) type = 4;
+  else if (r > 0.972) type = 5;
+  if (!type) return null;
+  return {
+    type: type, key: cx + ',' + cy,
+    x: cx * CELL + 20 + hash(cx + 7919, cy) * (CELL - 40),
+    y: cy * CELL + 20 + hash(cx, cy + 7919) * (CELL - 40)
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Game state
+// ---------------------------------------------------------------------------
+let S, yeti, movers, tracks, pops, mode = 'title', time = 0, moverTimer = 3;
+let turbo = false, target = 0, keyAng = 0;
+
+function reset() {
+  SEED = (Math.random() * 0x7fffffff) | 0;
+  S = { x: 0, y: 0, ang: 0, speed: 0, vx: 0, vy: 0, z: 0, vz: 0, air: false, ramp: false,
+        flipT: 0, flips: 0, state: 'ski', crashT: 0, immune: 0, lastHit: '', dist: 0, style: 0 };
+  yeti = null; movers = []; tracks = []; pops = [];
+  target = 0; keyAng = 0; turbo = false; moverTimer = 3;
+  document.getElementById('turbo').style.display = 'none';
+}
+reset();
+
+function jump() {
+  if (mode !== 'play' || S.state !== 'ski') return;
+  if (!S.air) {
+    if (S.speed < 5) return;
+    S.air = true; S.ramp = false; S.vz = JUMP_V; S.flips = 0; tracks.push(null); sfx.jump();
+  } else if (S.flipT <= 0) {
+    S.flipT = FLIP_T; S.flips++; sfx.flip();
+  }
+}
+function crash() {
+  S.state = 'crash'; S.crashT = 1.0; S.speed = 0; S.vx = 0; S.vy = 0;
+  S.z = 0; S.vz = 0; S.air = false; S.flipT = 0; S.flips = 0;
+  tracks.push(null); sfx.crash();
+}
+function pop(text, color) { pops.push({ x: S.x, y: S.y - 40, t: 0, text: text, color: color || '#b6ff3d' }); }
+
+// ---------------------------------------------------------------------------
+// Input. Pointer steering aims the skier at the finger or mouse, as the
+// original aimed at the mouse pointer. A finger level with or above the skier
+// turns the skis sideways and stops. A short tap, or a second finger, jumps.
+// ---------------------------------------------------------------------------
+const touches = new Map();
+let steerId = null;
+
+function aim(px, py) {
+  const dx = px - W / 2, dy = py - H * SKIER_Y;
+  if (dy <= 8 * Z) { target = dx < 0 ? -STOP_ANG : STOP_ANG; return; }
+  // Vertical distance is halved so a thumb resting near the bottom edge still gets sharp turns.
+  let a = Math.atan2(dx, dy * 0.5);
+  if (Math.abs(a) < 0.07) a = 0;
+  target = Math.max(-1.4, Math.min(1.4, a));
+}
+
+cv.addEventListener('pointerdown', function (e) {
+  e.preventDefault(); unlockAudio();
+  if (mode !== 'play') return;
+  if (e.pointerType === 'mouse') { aim(e.clientX, e.clientY); jump(); return; }
+  if (touches.size > 0) jump();                      // second finger
+  touches.set(e.pointerId, { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), steer: false });
+  if (steerId === null) steerId = e.pointerId;
+});
+cv.addEventListener('pointermove', function (e) {
+  e.preventDefault();
+  if (mode !== 'play') return;
+  if (e.pointerType === 'mouse') { aim(e.clientX, e.clientY); return; }
+  const t = touches.get(e.pointerId); if (!t) return;
+  t.x = e.clientX; t.y = e.clientY;
+  if (!t.steer && Math.hypot(t.x - t.x0, t.y - t.y0) > 8) t.steer = true;
+});
+function release(e) {
+  const t = touches.get(e.pointerId); if (!t) return;
+  touches.delete(e.pointerId);
+  if (!t.steer && performance.now() - t.t0 < 220 && e.type === 'pointerup') jump();   // tap
+  if (steerId === e.pointerId) { steerId = null; touches.forEach(function (v, k) { if (steerId === null) steerId = k; }); }
+}
+cv.addEventListener('pointerup', release);
+cv.addEventListener('pointercancel', release);
+document.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+window.addEventListener('keydown', function (e) {
+  const k = e.key;
+  if (k === 'm' || k === 'M') { toggleMute(); return; }
+  if (mode !== 'play') { if (k === 'Enter' || k === ' ') { e.preventDefault(); start(easy); } return; }
+  const step = Math.PI / 8;   // 22.5 degrees per press, matching the original's ski angles
+  if (k === 'ArrowLeft')  { keyAng = Math.max(-STOP_ANG, keyAng - step); target = keyAng; e.preventDefault(); }
+  else if (k === 'ArrowRight') { keyAng = Math.min(STOP_ANG, keyAng + step); target = keyAng; e.preventDefault(); }
+  else if (k === 'ArrowDown') { keyAng = 0; target = 0; e.preventDefault(); }
+  else if (k === ' ' || k === 'ArrowUp') { if (!e.repeat) jump(); e.preventDefault(); }
+  else if (k === 'f' || k === 'F') { turbo = !turbo; document.getElementById('turbo').style.display = turbo ? 'block' : 'none'; }
+});
+
+// ---------------------------------------------------------------------------
+// Update
+// ---------------------------------------------------------------------------
+function update(dt) {
+  time += dt;
+  if (mode !== 'play') return;
+
+  // A held finger starts steering after a short delay so that taps do not twitch the heading.
+  if (steerId !== null) {
+    const t = touches.get(steerId);
+    if (t) { if (!t.steer && performance.now() - t.t0 > 120) t.steer = true; if (t.steer) aim(t.x, t.y); }
+  }
+
+  if (S.state === 'ski') {
+    if (!S.air) {
+      const d = target - S.ang, m = TURN * dt;
+      S.ang += Math.max(-m, Math.min(m, d));
+      const stopped = Math.abs(S.ang) > 1.45;
+      const top = turbo ? FAST : MAX;
+      const want = stopped ? 0 : top * (0.3 + 0.7 * Math.cos(S.ang));
+      S.speed = S.speed < want ? Math.min(want, S.speed + ACC * dt) : Math.max(want, S.speed - DEC * dt);
+      S.vx = Math.sin(S.ang) * S.speed; S.vy = Math.cos(S.ang) * S.speed;
+    } else {
+      S.vz -= G * dt; S.z += S.vz * dt;
+      if (S.flipT > 0) S.flipT -= dt;
+      if (S.z <= 0) {
+        S.z = 0; S.air = false;
+        if (S.flipT > 0.08) { crash(); pop('Splat!', '#ff3df0'); }   // landed mid-flip
+        else {
+          S.flipT = 0;
+          const pts = S.flips * 50 + (S.ramp ? 10 : 0);
+          if (pts) { S.style += pts; pop('+' + pts); sfx.score(); } else sfx.land();
+          S.flips = 0;
+        }
+      }
+    }
+    S.x += S.vx * dt; S.y += S.vy * dt;
+    if (S.immune > 0) S.immune -= dt;
+    if (!S.air && S.speed > 20) {
+      const last = tracks[tracks.length - 1];
+      if (!last || Math.hypot(last.x - S.x, last.y - S.y) > 10) tracks.push({ x: S.x, y: S.y });
+      if (tracks.length > 140) tracks.shift();
+    }
+    if (S.state === 'ski') collide();
+  } else if (S.state === 'crash') {
+    S.crashT -= dt;
+    if (S.crashT <= 0) { S.state = 'ski'; S.immune = 1.0; }
+  }
+  S.dist = Math.max(S.dist, S.y / PXM);
+
+  updateMovers(dt);
+  updateYeti(dt);
+  for (let i = pops.length - 1; i >= 0; i--) { pops[i].t += dt; if (pops[i].t > 1) pops.splice(i, 1); }
+}
+
+function collide() {
+  const cx = Math.floor(S.x / CELL), cy = Math.floor(S.y / CELL);
+  for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) {
+    const o = cellObject(i, j); if (!o) continue;
+    const dx = S.x - o.x, dy = S.y - o.y;
+    if (o.type === 5) {                                   // ramp: launch, faster skiers fly higher
+      if (!S.air && Math.abs(dx) < 24 && Math.abs(dy) < 11 && S.speed > 60 && S.vy > 0) {
+        S.air = true; S.ramp = true; S.flips = 0; S.vz = 300 + S.speed * 0.35; tracks.push(null); sfx.ramp();
+      }
+      continue;
+    }
+    if (o.type === 4) {                                   // mogul: small hop
+      if (!S.air && dx * dx + dy * dy < 14 * 14 && S.speed > 60) {
+        S.air = true; S.ramp = false; S.flips = 0; S.vz = 120; tracks.push(null); sfx.land();
+      }
+      continue;
+    }
+    if (S.immune > 0 || o.key === S.lastHit) continue;
+    const rad = o.type === 2 ? 15 : 12, clear = o.type === 1 ? 34 : o.type === 2 ? 64 : 12;
+    if (dx * dx + dy * dy < rad * rad && S.z < clear) { S.lastHit = o.key; crash(); return; }
+  }
+}
+
+// Saucer sledders cross the slope like the original's wandering snowboarders.
+function updateMovers(dt) {
+  moverTimer -= dt;
+  if (moverTimer <= 0 && S.dist > 120 && movers.length < (easy ? 1 : 4)) {
+    moverTimer = (easy ? 6 : 2.5) + Math.random() * 3;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    movers.push({ x: S.x + side * (VW / 2 + 50), y: S.y + VH * (0.15 + Math.random() * 0.6),
+                  vx: -side * (60 + Math.random() * 70), vy: 110 + Math.random() * 90, wob: 0, ph: Math.random() * 6 });
+  }
+  for (let i = movers.length - 1; i >= 0; i--) {
+    const m = movers[i];
+    m.x += m.vx * dt; m.y += m.vy * dt; if (m.wob > 0) m.wob -= dt;
+    if (S.state === 'ski' && S.immune <= 0 && S.z < 20 && Math.hypot(m.x - S.x, m.y - S.y) < 18) { m.wob = 0.8; crash(); }
+    if (Math.abs(m.x - S.x) > VW + 100 || m.y < S.y - VH || m.y > S.y + VH * 1.5) movers.splice(i, 1);
+  }
+}
+
+// The yeti runs slightly faster than normal top speed, so only turbo buys time.
+// After 12 seconds the yeti keeps accelerating, so every run ends the same way.
+function updateYeti(dt) {
+  if (!yeti && S.dist >= MONSTER_AT && S.state !== 'eaten') {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    yeti = { x: S.x + side * (VW / 2 + 60), y: S.y - 60, t: 0, eat: -1, face: -side };
+    sfx.roar();
+  }
+  if (!yeti) return;
+  yeti.t += dt;
+  if (yeti.eat >= 0) {
+    const was = yeti.eat; yeti.eat += dt;
+    if (was < 2.1 && yeti.eat >= 2.1) spitBones();
+    if (was < 3.4 && yeti.eat >= 3.4) gameOver();
+    return;
+  }
+  const dx = S.x - yeti.x, dy = S.y - yeti.y, d = Math.hypot(dx, dy) || 1;
+  const sp = MAX * 1.08 + Math.max(0, yeti.t - 12) * 14;
+  yeti.x += dx / d * sp * dt; yeti.y += dy / d * sp * dt;
+  if (Math.abs(dx) > 4) yeti.face = dx > 0 ? 1 : -1;
+  if (d < 24 && S.z < 45) {
+    S.state = 'eaten'; S.speed = 0; S.vx = 0; S.vy = 0; S.air = false; S.z = 0;
+    yeti.eat = 0; yeti.x = S.x; yeti.y = S.y + 4;
+    for (let i = 0; i < 6; i++) sfx.chomp(0.35 + i * 0.2);
+    sfx.burp(1.75);
+  }
+}
+
+// After the burp the yeti spits out five bones and the helmet, one at a time.
+// Each piece flies in an arc from the mouth and stays where it lands.
+function spitBones() {
+  yeti.bones = [];
+  for (let i = 0; i < 6; i++) {
+    const side = i % 2 ? 1 : -1;
+    yeti.bones.push({ t0: 2.1 + i * 0.1, x: side * (34 + Math.random() * 34), y: 8 + Math.random() * 26,
+                      rot: Math.random() * 6, helmet: i === 5 });
+    tone(520, 180, 0.09, 'square', 0.12, i * 0.1);
+  }
+}
+function drawBones() {
+  const bs = yeti.bones; if (!bs) return;
+  for (let i = 0; i < bs.length; i++) {
+    const b = bs[i], k = Math.max(0, Math.min(1, (yeti.eat - b.t0) / 0.45)); if (k <= 0) continue;
+    const x = yeti.x + b.x * k, y = yeti.y - 34 * (1 - k) + b.y * k - Math.sin(k * Math.PI) * 46;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(b.rot + (1 - k) * 9);
+    if (b.helmet) { ell(0, 0, 8, 8, '#fff'); ell(1, 1, 5, 4, '#3df2ff'); }
+    else {
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(7, 0); ctx.stroke();
+      ell(-8, -2.2, 2.6, 2.6, '#fff'); ell(-8, 2.2, 2.6, 2.6, '#fff'); ell(8, -2.2, 2.6, 2.6, '#fff'); ell(8, 2.2, 2.6, 2.6, '#fff');
+    }
+    ctx.restore();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------
+function poly(pts, fill) {
+  ctx.beginPath(); ctx.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+  ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+}
+function ell(x, y, rx, ry, fill) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); }
+
+function drawCrystal(x, y, tall) {
+  ctx.save(); ctx.translate(x, y); if (tall) ctx.scale(1.5, 1.6);
+  const c1 = tall ? '#ff3df0' : '#3df2ff', c2 = tall ? '#8a1fb0' : '#1b7fd1', c3 = tall ? '#ffb3fa' : '#c9fbff';
+  ell(0, 1, 17, 6, tall ? 'rgba(255,61,240,.22)' : 'rgba(61,242,255,.22)');
+  poly([-13, 0, -9, -20, -3, -12, -2, 0], c2);            // side shard
+  poly([-7, 0, -3, -40, 2, -47, 9, -30, 12, 0], c1);      // main shard
+  poly([2, -47, 9, -30, 12, 0, 3, 0], c2);                // shaded facet
+  poly([-3, -38, 1, -44, 0, -8, -4, -6], c3);             // highlight
+  ctx.restore();
+}
+function drawRock(x, y) {
+  ctx.save(); ctx.translate(x, y);
+  ell(0, 3, 16, 5, 'rgba(0,0,0,.35)');
+  poly([-14, 0, -11, -11, -2, -16, 9, -12, 14, -3, 10, 3, -8, 4], '#6f5aa8');
+  poly([-2, -16, 9, -12, 14, -3, 10, 3, 2, -2], '#4c3b80');
+  ell(-5, -6, 3, 2, '#3a2b66'); ell(4, -2, 2, 1.5, '#3a2b66');
+  ctx.restore();
+}
+function drawMogul(x, y) {
+  ell(x, y, 16, 8, '#2b1760');
+  ctx.beginPath(); ctx.ellipse(x, y, 16, 8, 0, Math.PI, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(203,184,255,.7)'; ctx.lineWidth = 2; ctx.stroke();
+}
+function drawRamp(x, y) {
+  const cols = ['#ff3df0', '#ffd23d', '#b6ff3d', '#3df2ff'];
+  ell(x, y + 8, 28, 6, 'rgba(61,242,255,.18)');
+  for (let i = 0; i < 4; i++) {
+    const t = i * 5;
+    poly([x - 24 + i, y - 10 + t, x + 24 - i, y - 10 + t, x + 25 - i, y - 5 + t, x - 25 + i, y - 5 + t], cols[i]);
+  }
+}
+function drawMover(m) {
+  ctx.save(); ctx.translate(m.x, m.y + Math.sin(time * 6 + m.ph) * 2);
+  if (m.wob > 0) ctx.rotate(Math.sin(m.wob * 30) * 0.4);
+  ell(0, 10, 16, 4, 'rgba(0,0,0,.35)');
+  ell(0, -6, 8, 8, 'rgba(61,242,255,.85)');
+  ell(0, -7, 3, 3, '#12062b');                            // pilot's eye
+  ell(0, 0, 18, 6, '#ff3df0'); ell(0, -1.5, 18, 4.5, '#ff8af6');
+  for (let i = -1; i <= 1; i++) ell(i * 10, 1, 1.8, 1.8, '#b6ff3d');
+  ctx.restore();
+}
+
+function drawSkier() {
+  const x = S.x, y = S.y;
+  if (S.state === 'eaten') return;
+  ell(x, y + 3, 11 - Math.min(5, S.z / 20), 4, 'rgba(0,0,0,.4)');
+  ctx.save(); ctx.translate(x, y - S.z);
+  if (S.immune > 0 && Math.floor(time * 12) % 2) ctx.globalAlpha = 0.45;
+  if (S.state === 'crash') {
+    // Sprawled on the ground with crossed skis and circling stars.
+    ctx.save(); ctx.rotate(0.5); ctx.fillStyle = '#b6ff3d'; ctx.fillRect(-16, -1, 30, 3); ctx.rotate(-1.1); ctx.fillRect(-14, 4, 30, 3); ctx.restore();
+    ell(0, -3, 11, 6, '#ff3df0'); ell(11, -5, 7, 7, '#fff'); ell(12, -4, 4, 3.5, '#3df2ff');
+    for (let i = 0; i < 3; i++) { const a = time * 6 + i * 2.1; ell(11 + Math.cos(a) * 12, -16 + Math.sin(a) * 4, 2, 2, '#ffd23d'); }
+    ctx.restore(); return;
+  }
+  if (S.flipT > 0) ctx.rotate((1 - S.flipT / FLIP_T) * Math.PI * 2);
+  ctx.save(); ctx.rotate(-S.ang); ctx.fillStyle = '#b6ff3d';     // skis follow the heading
+  ctx.fillRect(-7, -12, 3, 28); ctx.fillRect(4, -12, 3, 28); ctx.restore();
+  const lean = Math.sin(S.ang);
+  ctx.save(); ctx.translate(0, -8); ctx.rotate(-lean * 0.25);
+  ctx.strokeStyle = '#cbb8ff'; ctx.lineWidth = 2;                // arms and poles
+  ctx.beginPath(); ctx.moveTo(-6, -4); ctx.lineTo(-13, 6); ctx.moveTo(6, -4); ctx.lineTo(13, 6); ctx.stroke();
+  ctx.fillStyle = '#7a5cff'; ctx.fillRect(-4, -10, 8, 9);        // backpack tank
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-7, -8, 14, 15, 5) : ctx.rect(-7, -8, 14, 15);
+  ctx.fillStyle = '#ff3df0'; ctx.fill();
+  ell(0, -13, 8, 8, '#fff');                                     // helmet
+  ell(lean * 3, -12, 5, 4, '#3df2ff');                           // visor
+  ell(lean * 3 - 1.5, -13.5, 1.5, 1, '#fff');
+  ctx.restore();
+  ctx.restore();
+}
+
+// The monster is an original design: a shaggy lime moon yeti with three eyes,
+// two magenta horns, and a very large mouth.
+function drawYeti() {
+  const y0 = yeti, e = y0.eat;
+  let hop = 0, mouth = 0.25, arms = Math.sin(y0.t * 14) * 0.6, armsUp = false, bite = false;
+  if (e < 0) { hop = Math.abs(Math.sin(y0.t * 14)) * 8; mouth = 0.35 + 0.2 * Math.sin(y0.t * 9); }
+  else if (e < 0.35) { mouth = 1; armsUp = true; }
+  else if (e < 1.6) { mouth = 0.5 + 0.5 * Math.sin((e - 0.35) * Math.PI * 5 + Math.PI / 2); bite = true; }
+  else if (e < 2.1) { mouth = 0.9; }
+  else if (e < 2.8) { mouth = 0.55 + 0.45 * Math.abs(Math.sin((e - 2.1) * Math.PI * 10)); }   // spitting bones
+  else { hop = Math.abs(Math.sin((e - 2.8) * 7)) * 14; mouth = 0.6; armsUp = true; }
+
+  ell(y0.x, y0.y + 4, 26, 7, 'rgba(0,0,0,.4)');
+  ctx.save(); ctx.translate(y0.x, y0.y - hop); if (e < 0) ctx.scale(y0.face, 1);
+  // legs
+  ctx.fillStyle = '#6fae1c'; ctx.fillRect(-15, -12, 11, 14); ctx.fillRect(4, -12, 11, 14);
+  ell(-10, 2, 9, 4, '#3d6b0c'); ell(10, 2, 9, 4, '#3d6b0c');
+  // arms
+  ctx.strokeStyle = '#8fd62a'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+  ctx.beginPath();
+  if (armsUp) { ctx.moveTo(-18, -42); ctx.lineTo(-32, -66); ctx.moveTo(18, -42); ctx.lineTo(32, -66); }
+  else { ctx.moveTo(-18, -42); ctx.lineTo(-32, -30 + arms * 14); ctx.moveTo(18, -42); ctx.lineTo(32, -30 - arms * 14); }
+  ctx.stroke();
+  // shaggy body
+  ctx.beginPath();
+  for (let i = 0; i < 28; i++) {
+    const a = i / 28 * Math.PI * 2, r = (i % 2 ? 1 : 0.88);
+    const px = Math.cos(a) * 24 * r, py = -38 + Math.sin(a) * 30 * r;
+    if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+  }
+  ctx.closePath(); ctx.fillStyle = '#b6ff3d'; ctx.fill();
+  ell(0, -30, 15, 19, '#d8ff8f');                                // belly
+  // horns
+  poly([-16, -62, -22, -80, -8, -66], '#ff3df0'); poly([16, -62, 22, -80, 8, -66], '#ff3df0');
+  // three eyes
+  for (let i = -1; i <= 1; i++) { ell(i * 10, -56 - (i === 0 ? 3 : 0), 5, 5.5, '#fff'); ell(i * 10 + (e < 0 ? 1.5 : 0), -55 - (i === 0 ? 3 : 0), 2.2, 2.6, '#12062b'); }
+  // mouth
+  const mh = 4 + mouth * 15;
+  ell(0, -34, 15, mh, '#5c0a3c');
+  if (bite) {                                                    // skis and boots sticking out
+    const k = Math.max(0, 1 - (e - 0.35) / 1.25);
+    ctx.fillStyle = '#b6ff3d'; ctx.fillRect(-6, -34, 3, 8 + 22 * k); ctx.fillRect(3, -34, 3, 8 + 22 * k);
+    ctx.fillStyle = '#ff3df0'; ctx.fillRect(-7, -36, 14, 10 * k);
+  }
+  ctx.fillStyle = '#fff';
+  for (let i = -2; i <= 2; i++) {
+    poly([i * 6 - 3, -34 - mh + 1, i * 6 + 3, -34 - mh + 1, i * 6, -34 - mh + 7], '#fff');
+    poly([i * 6 - 3, -34 + mh - 1, i * 6 + 3, -34 + mh - 1, i * 6, -34 + mh - 7], '#fff');
+  }
+  ctx.restore();
+  if (e >= 0 && e < 0.35) {                                      // skier lifted toward the mouth
+    ell(y0.x, y0.y - 70 - e * 40, 8, 8, '#fff'); ell(y0.x, y0.y - 69 - e * 40, 5, 4, '#3df2ff');
+  }
+  drawBones();
+  if (e >= 1.6 && e < 2.4) {
+    ctx.font = "26px Chewy, 'Comic Sans MS', sans-serif"; ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffd23d'; ctx.fillText('BURP!', y0.x + 44, y0.y - 74 - (e - 1.6) * 20);
+  }
+}
+
+function draw() {
+  const camX = S.x - VW / 2, camY = S.y - VH * SKIER_Y;
+  ctx.fillStyle = '#170a33'; ctx.fillRect(0, 0, VW, VH);
+  ctx.save(); ctx.translate(-camX, -camY);
+
+  const c0 = Math.floor(camX / CELL) - 1, c1 = Math.floor((camX + VW) / CELL) + 1;
+  const r0 = Math.floor(camY / CELL) - 1, r1 = Math.floor((camY + VH) / CELL) + 1;
+  const items = [];
+  // Surface texture: frost glints and shallow crater rings give a sense of speed.
+  for (let i = c0; i <= c1; i++) for (let j = r0; j <= r1; j++) {
+    const a = hash(i + 31, j + 17), b = hash(i + 57, j + 91);
+    ctx.fillStyle = 'rgba(203,184,255,' + (0.15 + a * 0.3) + ')';
+    ctx.fillRect(i * CELL + a * CELL, j * CELL + b * CELL, 2, 2);
+    ctx.fillRect(i * CELL + b * CELL, j * CELL + a * CELL, 1.5, 1.5);
+    if (a > 0.86) { ctx.beginPath(); ctx.ellipse(i * CELL + b * CELL, j * CELL + a * 40, 18, 7, 0, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(122,92,255,.22)'; ctx.lineWidth = 2; ctx.stroke(); }
+    const o = cellObject(i, j); if (o) items.push(o);
+  }
+  // Ski tracks
+  ctx.strokeStyle = 'rgba(61,242,255,.28)'; ctx.lineWidth = 2;
+  for (let s = -1; s <= 1; s += 2) {
+    ctx.beginPath(); let pen = false;
+    for (let i = 0; i < tracks.length; i++) {
+      const p = tracks[i]; if (!p) { pen = false; continue; }
+      if (pen) ctx.lineTo(p.x + s * 5, p.y); else { ctx.moveTo(p.x + s * 5, p.y); pen = true; }
+    }
+    ctx.stroke();
+  }
+  // Flat items first, then standing items sorted by depth.
+  for (let i = 0; i < items.length; i++) { const o = items[i]; if (o.type === 4) drawMogul(o.x, o.y); else if (o.type === 5) drawRamp(o.x, o.y); }
+  const tall = items.filter(function (o) { return o.type < 4; });
+  for (let i = 0; i < movers.length; i++) tall.push({ type: 8, y: movers[i].y, m: movers[i] });
+  tall.push({ type: 9, y: S.y });
+  if (yeti) tall.push({ type: 10, y: yeti.y + 1 });
+  tall.sort(function (a, b) { return a.y - b.y; });
+  for (let i = 0; i < tall.length; i++) {
+    const o = tall[i];
+    if (o.type === 1) drawCrystal(o.x, o.y, false);
+    else if (o.type === 2) drawCrystal(o.x, o.y, true);
+    else if (o.type === 3) drawRock(o.x, o.y);
+    else if (o.type === 8) drawMover(o.m);
+    else if (o.type === 9) drawSkier();
+    else drawYeti();
+  }
+  ctx.font = "22px Chewy, 'Comic Sans MS', sans-serif"; ctx.textAlign = 'center';
+  for (let i = 0; i < pops.length; i++) {
+    const p = pops[i]; ctx.globalAlpha = 1 - p.t; ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, p.y - p.t * 30);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// HUD and screens
+// ---------------------------------------------------------------------------
+const el = function (id) { return document.getElementById(id); };
+let hudCache = '';
+function hud() {
+  const d = Math.floor(S.dist), sp = Math.round(S.speed / PXM), key = d + '|' + sp + '|' + S.style;
+  if (key === hudCache) return; hudCache = key;
+  el('hDist').textContent = d + ' m'; el('hSpeed').textContent = sp + ' m/s'; el('hStyle').textContent = S.style;
+}
+function toggleMute() { muted = !muted; save('moonski_mute', muted ? '1' : '0'); el('mute').textContent = muted ? '🔇' : '🔊'; }
+el('mute').textContent = muted ? '🔇' : '🔊';
+el('mute').addEventListener('click', function () { unlockAudio(); toggleMute(); });
+
+function showBest() {
+  const a = getBest(true), b = getBest(false), parts = [];
+  if (a) parts.push('Easy ' + a + ' m'); if (b) parts.push('Classic ' + b + ' m');
+  el('bestLine').textContent = parts.length ? 'Best distance: ' + parts.join(' · ') : '';
+}
+function start(useEasy) {
+  easy = !!useEasy; save('moonski_easy', easy ? '1' : '0');
+  unlockAudio(); reset(); touches.clear(); steerId = null;
+  el('title').classList.add('hidden'); el('over').classList.add('hidden');
+  mode = 'play';
+}
+function gameOver() {
+  mode = 'over';
+  const best = getBest(easy), d = Math.floor(S.dist), isBest = d > best;
+  if (isBest) save(bestKey(easy), String(d));
+  el('overLine').textContent = 'The yeti caught up at ' + d + ' m. Style points: ' + S.style + '.';
+  el('overBest').textContent = (easy ? 'Easy mode. ' : '') + (isBest ? 'New best distance.' : 'Best distance: ' + best + ' m');
+  el('over').classList.remove('hidden');
+}
+el('startBtn').addEventListener('click', function () { start(false); });
+el('easyBtn').addEventListener('click', function () { start(true); });
+el('againBtn').addEventListener('click', function () { start(easy); });
+el('menuBtn').addEventListener('click', function () {
+  mode = 'title'; reset(); showBest();
+  el('over').classList.add('hidden'); el('title').classList.remove('hidden');
+});
+showBest();
+
+// Twinkling stars behind the title and game-over screens
+['title', 'over'].forEach(function (id) {
+  const host = el(id);
+  for (let i = 0; i < 36; i++) {
+    const s = document.createElement('div'); s.className = 'star';
+    s.style.left = Math.random() * 100 + '%'; s.style.top = Math.random() * 100 + '%';
+    s.style.animationDelay = (Math.random() * 2.4) + 's';
+    host.insertBefore(s, host.firstChild);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Main loop
+// ---------------------------------------------------------------------------
+let lastT = 0;
+function frame(t) {
+  const dt = Math.min(0.05, (t - lastT) / 1000 || 0); lastT = t;
+  update(dt);
+  // The yeti's meal keeps animating behind the game-over screen.
+  if (mode === 'over' && yeti && yeti.eat >= 0) { yeti.eat += dt; yeti.t += dt; }
+  draw(); hud();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Test hooks. Inert during play.
+window.YON = { state: function () { return { S: S, yeti: yeti, mode: mode }; }, setDist: function (m) { S.y = m * PXM; S.dist = m; } };
+})();
+</script>
+</body>
+</html>
